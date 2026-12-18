@@ -3,6 +3,8 @@ import { execSync } from 'child_process'
 import { readFileSync, writeFileSync, unlinkSync, existsSync, mkdirSync, rmSync, copyFileSync } from 'fs'
 import { join, basename, extname, resolve, normalize } from 'path'
 import { homedir } from 'os'
+import { HELPER_BUNDLES, DEV_HELPER_BUNDLES, resetHelperTcc } from './macPermissions'
+import { mainLogPath } from './logger'
 import { tmpdir } from 'os'
 
 // ── Persistent key-value store backed by a JSON file in userData ──────────────
@@ -865,24 +867,7 @@ export function registerIpcHandlers(ipcMain: IpcMain, dialog: Dialog): void {
     if (process.platform !== 'darwin') return { ok: true }
     // Reset ALL helper bundles — audio capture can run in any of them.
     // macOS tracks each helper separately; resetting only one leaves the others denied.
-    const bundleIds = [
-      // Production (packaged app) bundle IDs
-      'org.lexcommons.multimedia-mentor',
-      'org.lexcommons.multimedia-mentor.helper',
-      'org.lexcommons.multimedia-mentor.helper.Renderer',
-      'org.lexcommons.multimedia-mentor.helper.GPU',
-      'org.lexcommons.multimedia-mentor.helper.Plugin',
-      // Development (electron-vite dev) bundle IDs
-      'com.github.Electron',
-      'com.github.Electron.helper',
-    ]
-    let reset = 0
-    for (const id of bundleIds) {
-      try {
-        execSync(`tccutil reset Microphone "${id}"`, { stdio: 'pipe' })
-        reset++
-      } catch { /* no entry to reset — fine */ }
-    }
+    const reset = resetHelperTcc('Microphone', [...HELPER_BUNDLES, ...DEV_HELPER_BUNDLES])
     return { ok: true, reset }
   })
 
@@ -909,18 +894,8 @@ export function registerIpcHandlers(ipcMain: IpcMain, dialog: Dialog): void {
   // for when the auto-reset on launch did not catch a stale denial state.
   ipcMain.handle('permissions:resetAllAndRelaunch', async () => {
     if (process.platform !== 'darwin') return { ok: true }
-    const bundleIds = [
-      'org.lexcommons.multimedia-mentor',
-      'org.lexcommons.multimedia-mentor.helper',
-      'org.lexcommons.multimedia-mentor.helper.Renderer',
-      'org.lexcommons.multimedia-mentor.helper.GPU',
-      'org.lexcommons.multimedia-mentor.helper.Plugin',
-    ]
-    for (const svc of ['Microphone', 'Camera'] as const) {
-      for (const id of bundleIds) {
-        try { execSync(`tccutil reset ${svc} "${id}"`, { stdio: 'pipe' }) } catch { /* ok */ }
-      }
-    }
+    resetHelperTcc('Microphone')
+    resetHelperTcc('Camera')
     app.relaunch()
     app.exit(0)
     return { ok: true }
@@ -934,17 +909,10 @@ export function registerIpcHandlers(ipcMain: IpcMain, dialog: Dialog): void {
   // before any dialog appears, status flips not-determined → denied in <100ms).
   ipcMain.handle('permissions:aggressiveReset', async () => {
     if (process.platform !== 'darwin') return { ok: true }
-    const bundleIds = [
-      'org.lexcommons.multimedia-mentor',
-      'org.lexcommons.multimedia-mentor.helper',
-      'org.lexcommons.multimedia-mentor.helper.Renderer',
-      'org.lexcommons.multimedia-mentor.helper.GPU',
-      'org.lexcommons.multimedia-mentor.helper.Plugin',
-    ]
     // Build a single shell command that resets everything in one sudo prompt.
     // `tccutil reset All <bundle>` clears ALL services (Mic, Camera, etc.) for
     // that bundle — the broadest hammer short of `tccutil reset All` (no bundle).
-    const cmd = bundleIds.map(id => `tccutil reset All "${id}"`).join(' ; ') + ' ; true'
+    const cmd = HELPER_BUNDLES.map(id => `tccutil reset All "${id}"`).join(' ; ') + ' ; true'
     const escaped = cmd.replace(/"/g, '\\"')
     const osa = `do shell script "${escaped}" with administrator privileges`
     try {
@@ -964,7 +932,7 @@ export function registerIpcHandlers(ipcMain: IpcMain, dialog: Dialog): void {
 
   // Reveal main.log so the user can paste it into a bug report.
   ipcMain.handle('system:openMainLog', async () => {
-    const logPath = join(app.getPath('userData'), 'main.log')
+    const logPath = mainLogPath()
     if (!existsSync(logPath)) return null
     await shell.showItemInFolder(logPath)
     return logPath
