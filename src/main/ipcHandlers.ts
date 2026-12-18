@@ -366,7 +366,7 @@ export function registerIpcHandlers(ipcMain: IpcMain, dialog: Dialog): void {
                 '-map', '0:v:0', '-map', '0:a:0?',
               ])
               .save(mp4Out)
-              .on('end', res).on('error', rej)
+              .on('end', () => res()).on('error', rej)
           })
           try { unlinkSync(tmpWebm) } catch { /* ok */ }
         } catch {
@@ -844,7 +844,7 @@ export function registerIpcHandlers(ipcMain: IpcMain, dialog: Dialog): void {
               .videoCodec('libx264').videoBitrate('2000k')
               .audioCodec('aac').audioBitrate('192k')
               .outputOptions(['-movflags', 'faststart', '-pix_fmt', 'yuv420p'])
-              .save(mp4Out).on('end', res).on('error', rej)
+              .save(mp4Out).on('end', () => res()).on('error', rej)
           })
           try { unlinkSync(tmpWebm) } catch { /* ok */ }
         } catch {
